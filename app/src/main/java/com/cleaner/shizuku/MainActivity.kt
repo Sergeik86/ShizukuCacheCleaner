@@ -96,14 +96,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateStatus() {
+        private fun updateStatus() {
         runOnUiThread {
-            statusText.text = when {
+            val baseStatus = when {
                 !Shizuku.pingBinder() -> "Статус: Shizuku не обнаружен"
                 Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED -> "Статус: Shizuku активен (нужно разрешение)"
                 else -> "Статус: Готово к очистке"
             }
+            statusText.text = "$baseStatus\n\n${CacheCleaner.lastDebugInfo}"
         }
     }
+
 
     private fun checkAndClean() {
         Thread {
