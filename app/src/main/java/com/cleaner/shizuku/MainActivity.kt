@@ -48,7 +48,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         statusText = TextView(this).apply {
-            textSize = 16f
+            textSize = 14f
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, 48)
         }
@@ -96,7 +96,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateStatus() {
-        private fun updateStatus() {
         runOnUiThread {
             val baseStatus = when {
                 !Shizuku.pingBinder() -> "Статус: Shizuku не обнаружен"
@@ -106,7 +105,6 @@ class MainActivity : AppCompatActivity() {
             statusText.text = "$baseStatus\n\n${CacheCleaner.lastDebugInfo}"
         }
     }
-
 
     private fun checkAndClean() {
         Thread {
