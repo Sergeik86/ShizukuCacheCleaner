@@ -20,44 +20,49 @@ object CacheCleaner {
     fun ensureBinder(context: Context): Boolean {
         if (Shizuku.pingBinder()) return true
 
-        // 1. Стандартный запрос
         try {
             ShizukuProvider.requestBinderForNonProviderProcess(context)
             if (Shizuku.pingBinder()) return true
         } catch (_: Throwable) {}
 
-        // 2. Прямой запрос у всех установленных менеджеров Shizuku / Shizuku-Next
         val pm = context.packageManager
-        val candidates = mutableListOf(
-            "moe.shizuku.privileged.api",
-            "moe.shizuku.privileged.api.next",
-            "rikka.shizuku"
-        )
+        val authorities = mutableListOf<String>()
+        var foundPkgName = "moe.shizuku.privileged.api"
 
-        // Ищем все пакеты, объявившие разрешение Shizuku
+        // Находим все установленные пакеты и проверяем их провайдеров
         try {
-            val packages = pm.getInstalledPackages(PackageManager.GET_PERMISSIONS)
+            val packages = pm.getInstalledPackages(PackageManager.GET_PROVIDERS)
             for (pkg in packages) {
-                if (pkg.packageName.contains("shizuku", ignoreCase = true) && !candidates.contains(pkg.packageName)) {
-                    candidates.add(pkg.packageName)
+                val isShizukuPkg = pkg.packageName.contains("shizuku", ignoreCase = true)
+                val providers = pkg.providers
+                if (providers != null) {
+                    for (provider in providers) {
+                        val auth = provider.authority ?: continue
+                        if (isShizukuPkg || auth.contains("shizuku", ignoreCase = true)) {
+                            if (pkg.packageName != context.packageName) {
+                                authorities.add(auth)
+                                foundPkgName = pkg.packageName
+                            }
+                        }
+                    }
                 }
             }
         } catch (_: Throwable) {}
 
-        for (pkgName in candidates) {
+        // Пробуем получить биндер из каждого найденного провайдера
+        for (auth in authorities) {
             try {
-                val uri = Uri.parse("content://$pkgName.shizuku")
+                val uri = Uri.parse("content://$auth")
                 val reply: Bundle? = context.contentResolver.call(uri, "getBinder", null, Bundle())
                 val binder: IBinder? = reply?.getBinder("binder")
                 if (binder != null && binder.pingBinder()) {
-                    // Передаем полученный биндер в библиотеку Shizuku
                     val method = Shizuku::class.java.getDeclaredMethod(
                         "onBinderReceived",
                         IBinder::class.java,
                         String::class.java
                     )
                     method.isAccessible = true
-                    method.invoke(null, binder, pkgName)
+                    method.invoke(null, binder, foundPkgName)
                     if (Shizuku.pingBinder()) return true
                 }
             } catch (_: Throwable) {}
