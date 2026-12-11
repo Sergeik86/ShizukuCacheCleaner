@@ -54,6 +54,14 @@ object CacheCleaner {
 
                 val beforeBytes = getAvailableInternalMemorySize()
 
+                // 1. Системная очистка внутреннего кэша (/data/data/*/cache)
+                // 2. Очистка внешнего кэша во внутренней памяти (/storage/emulated/0/Android/data/*/cache)
+                val shellCommand = """
+                    pm trim-caches 999999999999999999
+                    rm -rf /storage/emulated/0/Android/data/*/cache/*
+                    rm -rf /storage/emulated/0/Android/data/*/code_cache/*
+                """.trimIndent()
+
                 val method = Shizuku::class.java.getDeclaredMethod(
                     "newProcess",
                     Array<String>::class.java,
@@ -63,13 +71,13 @@ object CacheCleaner {
                 method.isAccessible = true
                 val process = method.invoke(
                     null,
-                    arrayOf("sh", "-c", "pm trim-caches 999999999999999999"),
+                    arrayOf("sh", "-c", shellCommand),
                     null,
                     null
                 ) as ShizukuRemoteProcess
 
                 process.waitFor()
-                Thread.sleep(600)
+                Thread.sleep(800)
 
                 val afterBytes = getAvailableInternalMemorySize()
                 val freedBytes = if (afterBytes > beforeBytes) afterBytes - beforeBytes else 0L
@@ -97,7 +105,6 @@ object CacheCleaner {
     }
 
     private fun showResult(context: Context, title: String, text: String) {
-        // 1. Показываем системное уведомление (работает из шторки в фоне)
         try {
             val canNotify = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -128,7 +135,6 @@ object CacheCleaner {
             }
         } catch (_: Throwable) {}
 
-        // 2. Дублируем обычным Toast (сработает, если окно приложения открыто)
         Handler(Looper.getMainLooper()).post {
             Toast.makeText(context, text, Toast.LENGTH_LONG).show()
         }
