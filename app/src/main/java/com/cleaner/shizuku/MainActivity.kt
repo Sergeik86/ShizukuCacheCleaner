@@ -17,7 +17,7 @@ import rikka.shizuku.Shizuku
 class MainActivity : AppCompatActivity() {
 
     private val requestCode = 1001
-    private lateinit var statusText: TextView
+    private var statusText: TextView? = null
 
     private val binderListener = Shizuku.OnBinderReceivedListener {
         updateStatus()
@@ -37,22 +37,19 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        Shizuku.addBinderReceivedListenerSticky(binderListener)
-        Shizuku.addBinderDeadListener(binderDeadListener)
-        Shizuku.addRequestPermissionResultListener(permissionListener)
-
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(48, 48, 48, 48)
         }
 
-        statusText = TextView(this).apply {
+        val textView = TextView(this).apply {
             textSize = 14f
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, 48)
         }
-        layout.addView(statusText)
+        statusText = textView
+        layout.addView(textView)
 
         val cleanButton = Button(this).apply {
             text = "ОЧИСТИТЬ КЭШ"
@@ -80,6 +77,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         setContentView(layout)
+
+        // Регистрируем слушатели только после полной инициализации интерфейса
+        Shizuku.addBinderReceivedListenerSticky(binderListener)
+        Shizuku.addBinderDeadListener(binderDeadListener)
+        Shizuku.addRequestPermissionResultListener(permissionListener)
+
         initShizuku()
     }
 
@@ -102,7 +105,7 @@ class MainActivity : AppCompatActivity() {
                 Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED -> "Статус: Shizuku активен (нужно разрешение)"
                 else -> "Статус: Готово к очистке"
             }
-            statusText.text = "$baseStatus\n\n${CacheCleaner.lastDebugInfo}"
+            statusText?.text = "$baseStatus\n\n${CacheCleaner.lastDebugInfo}"
         }
     }
 
