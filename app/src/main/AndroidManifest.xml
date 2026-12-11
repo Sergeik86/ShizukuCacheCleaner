@@ -9,6 +9,8 @@
             <action android:name="rikka.shizuku.intent.action.REQUEST_BINDER" />
         </intent>
     </queries>
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+
 
     <application
         android:allowBackup="true"
