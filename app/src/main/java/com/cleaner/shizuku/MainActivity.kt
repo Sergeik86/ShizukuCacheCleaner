@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import rikka.shizuku.Shizuku
@@ -16,8 +17,18 @@ import rikka.shizuku.Shizuku
 class MainActivity : AppCompatActivity() {
 
     private val requestCode = 1001
+    private lateinit var statusText: TextView
+
+    private val binderListener = Shizuku.OnBinderReceivedListener {
+        updateStatus()
+    }
+
+    private val binderDeadListener = Shizuku.OnBinderDeadListener {
+        updateStatus()
+    }
 
     private val permissionListener = Shizuku.OnRequestPermissionResultListener { code, grantResult ->
+        updateStatus()
         if (code == requestCode && grantResult == PackageManager.PERMISSION_GRANTED) {
             CacheCleaner.clean(this)
         }
@@ -25,6 +36,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        Shizuku.addBinderReceivedListenerSticky(binderListener)
+        Shizuku.addBinderDeadListener(binderDeadListener)
         Shizuku.addRequestPermissionResultListener(permissionListener)
 
         val layout = LinearLayout(this).apply {
@@ -32,6 +46,13 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             setPadding(48, 48, 48, 48)
         }
+
+        statusText = TextView(this).apply {
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 48)
+        }
+        layout.addView(statusText)
 
         val cleanButton = Button(this).apply {
             text = "ОЧИСТИТЬ КЭШ"
@@ -41,10 +62,8 @@ class MainActivity : AppCompatActivity() {
                 checkAndClean()
             }
         }
-
         layout.addView(cleanButton)
 
-        // Кнопка для быстрого добавления тайла в шторку (для Android 13+)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val tileButton = Button(this).apply {
                 text = "Добавить кнопку в шторку"
@@ -61,11 +80,22 @@ class MainActivity : AppCompatActivity() {
         }
 
         setContentView(layout)
+        updateStatus()
+    }
+
+    private fun updateStatus() {
+        runOnUiThread {
+            statusText.text = when {
+                !Shizuku.pingBinder() -> "Статус: Shizuku не обнаружен"
+                Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED -> "Статус: Shizuku активен (нужно разрешение)"
+                else -> "Статус: Готово к очистке"
+            }
+        }
     }
 
     private fun checkAndClean() {
         if (!Shizuku.pingBinder()) {
-            Toast.makeText(this, "Сначала запустите Shizuku!", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Биндер Shizuku не отвечает. Перезапустите Shizuku.", Toast.LENGTH_LONG).show()
             return
         }
         if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
@@ -90,6 +120,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        Shizuku.removeBinderReceivedListener(binderListener)
+        Shizuku.removeBinderDeadListener(binderDeadListener)
         Shizuku.removeRequestPermissionResultListener(permissionListener)
     }
 }
