@@ -1,7 +1,6 @@
 package com.cleaner.shizuku
 
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Environment
 import android.os.Handler
@@ -10,63 +9,26 @@ import android.os.StatFs
 import android.text.format.Formatter
 import android.widget.Toast
 import rikka.shizuku.Shizuku
-import rikka.shizuku.ShizukuProvider
 import rikka.shizuku.ShizukuRemoteProcess
 
 object CacheCleaner {
 
-    var lastDebugInfo: String = "Ожидание..."
+    var lastDebugInfo: String = ""
 
     fun ensureBinder(context: Context): Boolean {
         if (Shizuku.pingBinder()) {
-            lastDebugInfo = "Биндер подключен"
+            lastDebugInfo = "Shizuku подключен"
             return true
         }
-
-        val log = StringBuilder()
-
-        // 1. Включаем прием биндера в провайдере приложения и отправляем запрос менеджеру
-        try {
-            ShizukuProvider.enableMultiProcessSupport(false)
-            ShizukuProvider.requestBinderForNonProviderProcess(context)
-        } catch (e: Throwable) {
-            log.append("InitErr: ${e.message}\n")
-        }
-
-        // 2. Отправляем явный запрос биндера в Shizuku-Next (moe.shizuku.privileged.api)
-        val actions = listOf(
-            "moe.shizuku.privileged.api.intent.action.REQUEST_BINDER",
-            "rikka.shizuku.intent.action.REQUEST_BINDER"
-        )
-
-        for (action in actions) {
-            try {
-                val intent = Intent(action).apply {
-                    setPackage("moe.shizuku.privileged.api")
-                    putExtra("moe.shizuku.privileged.api.intent.extra.PACKAGE_NAME", context.packageName)
-                    putExtra("rikka.shizuku.intent.extra.PACKAGE_NAME", context.packageName)
-                    addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
-                }
-                context.sendBroadcast(intent)
-            } catch (e: Throwable) {
-                log.append("BcastErr: ${e.message}\n")
-            }
-        }
-
-        // Даем менеджеру до 800 мс на ответную передачу биндера
-        for (i in 1..8) {
+        for (i in 1..5) {
+            try { Thread.sleep(100) } catch (_: InterruptedException) {}
             if (Shizuku.pingBinder()) {
-                lastDebugInfo = "Успешно подключено за ${i * 100} мс"
+                lastDebugInfo = "Shizuku подключен"
                 return true
             }
-            try {
-                Thread.sleep(100)
-            } catch (_: InterruptedException) {}
         }
-
-        log.append("Биндер не получен. Перезапустите службу в Shizuku-Next.")
-        lastDebugInfo = log.toString().trim()
-        return Shizuku.pingBinder()
+        lastDebugInfo = "Нет связи с Shizuku (проверьте режим батареи для Shizuku-Next)"
+        return false
     }
 
     fun clean(context: Context) {
@@ -130,3 +92,4 @@ object CacheCleaner {
         }
     }
 }
+
