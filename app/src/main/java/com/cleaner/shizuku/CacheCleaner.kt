@@ -3,11 +3,8 @@ package com.cleaner.shizuku
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
-import android.os.IBinder
 import android.os.Looper
 import android.os.StatFs
 import android.text.format.Formatter
@@ -22,98 +19,52 @@ object CacheCleaner {
 
     fun ensureBinder(context: Context): Boolean {
         if (Shizuku.pingBinder()) {
-            lastDebugInfo = "Биндер уже активен"
+            lastDebugInfo = "Биндер подключен"
             return true
         }
 
         val log = StringBuilder()
 
-        // 1. Отправляем стандартный широковещательный запрос биндера в провайдер приложения
+        // 1. Включаем прием биндера в провайдере приложения и отправляем запрос менеджеру
         try {
-            val intent = Intent("rikka.shizuku.intent.action.REQUEST_BINDER").apply {
-                setPackage("moe.shizuku.privileged.api")
-            }
-            context.sendBroadcast(intent)
+            ShizukuProvider.enableMultiProcessSupport(false)
             ShizukuProvider.requestBinderForNonProviderProcess(context)
+        } catch (e: Throwable) {
+            log.append("InitErr: ${e.message}\n")
+        }
+
+        // 2. Отправляем явный запрос биндера в Shizuku-Next (moe.shizuku.privileged.api)
+        val actions = listOf(
+            "moe.shizuku.privileged.api.intent.action.REQUEST_BINDER",
+            "rikka.shizuku.intent.action.REQUEST_BINDER"
+        )
+
+        for (action in actions) {
+            try {
+                val intent = Intent(action).apply {
+                    setPackage("moe.shizuku.privileged.api")
+                    putExtra("moe.shizuku.privileged.api.intent.extra.PACKAGE_NAME", context.packageName)
+                    putExtra("rikka.shizuku.intent.extra.PACKAGE_NAME", context.packageName)
+                    addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+                }
+                context.sendBroadcast(intent)
+            } catch (e: Throwable) {
+                log.append("BcastErr: ${e.message}\n")
+            }
+        }
+
+        // Даем менеджеру до 800 мс на ответную передачу биндера
+        for (i in 1..8) {
             if (Shizuku.pingBinder()) {
-                lastDebugInfo = "Подключено через стандартный провайдер"
+                lastDebugInfo = "Успешно подключено за ${i * 100} мс"
                 return true
             }
-        } catch (e: Throwable) {
-            log.append("StdErr: ${e.message}\n")
-        }
-
-        // 2. Ищем пакеты и провайдеры Shizuku-Next
-        val pm = context.packageManager
-        val authorities = mutableListOf<Pair<String, String>>() // auth to pkgName
-
-        try {
-            val packages = pm.getInstalledPackages(PackageManager.GET_PROVIDERS)
-            for (pkg in packages) {
-                val isShizuku = pkg.packageName.contains("shizuku", ignoreCase = true)
-                if (isShizuku) {
-                    log.append("Найден пакет: ${pkg.packageName}\n")
-                }
-                val providers = pkg.providers ?: continue
-                for (provider in providers) {
-                    val auth = provider.authority ?: continue
-                    if (isShizuku || auth.contains("shizuku", ignoreCase = true)) {
-                        if (pkg.packageName != context.packageName) {
-                            authorities.add(auth to pkg.packageName)
-                            log.append("Провайдер: $auth\n")
-                        }
-                    }
-                }
-            }
-        } catch (e: Throwable) {
-            log.append("PkgErr: ${e.message}\n")
-        }
-
-        if (authorities.isEmpty()) {
-            log.append("Провайдеры не найдены")
-        }
-
-        for ((auth, pkgName) in authorities) {
             try {
-                val uri = Uri.parse("content://$auth")
-                val reply: Bundle? = context.contentResolver.call(uri, "getBinder", null, Bundle())
-                if (reply == null) {
-                    log.append("$auth -> reply=null\n")
-                    continue
-                }
-                val binder: IBinder? = reply.getBinder("binder")
-                if (binder == null) {
-                    log.append("$auth -> binder=null (keys=${reply.keySet()})\n")
-                    continue
-                }
-                log.append("$auth -> binder OK, ping=${binder.pingBinder()}\n")
-
-                // Перебираем все перегрузки onBinderReceived
-                var invoked = false
-                for (m in Shizuku::class.java.declaredMethods) {
-                    if (m.name == "onBinderReceived") {
-                        m.isAccessible = true
-                        if (m.parameterTypes.size == 2) {
-                            m.invoke(null, binder, pkgName)
-                            invoked = true
-                            break
-                        } else if (m.parameterTypes.size == 1) {
-                            m.invoke(null, binder)
-                            invoked = true
-                            break
-                        }
-                    }
-                }
-                log.append("invoke=$invoked, Shizuku.ping=${Shizuku.pingBinder()}\n")
-                if (Shizuku.pingBinder()) {
-                    lastDebugInfo = log.toString()
-                    return true
-                }
-            } catch (e: Throwable) {
-                log.append("CallErr($auth): ${e.cause?.message ?: e.message}\n")
-            }
+                Thread.sleep(100)
+            } catch (_: InterruptedException) {}
         }
 
+        log.append("Биндер не получен. Перезапустите службу в Shizuku-Next.")
         lastDebugInfo = log.toString().trim()
         return Shizuku.pingBinder()
     }
