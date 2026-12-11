@@ -20,7 +20,11 @@ jobs:
           gradle-version: '8.5'
           cache-disabled: true
       - name: Copy Icon
-        run: mkdir -p app/src/main/res/mipmap-xxxhdpi && cp ic_launcher.png app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+        run: |
+          mkdir -p app/src/main/res/mipmap-xxxhdpi
+          ICON_FILE=$(find . -type f \( -iname "*.png" -o -iname "*.jpg" -o -iname "*.jpeg" \) ! -path "./.git/*" | head -n 1)
+          echo "Found icon: $ICON_FILE"
+          cp "$ICON_FILE" app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
       - name: Build Debug APK
         run: gradle assembleDebug
       - name: Upload APK
