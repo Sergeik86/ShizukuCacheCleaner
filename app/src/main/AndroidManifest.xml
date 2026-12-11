@@ -5,6 +5,9 @@
         <package android:name="moe.shizuku.privileged.api" />
         <package android:name="moe.shizuku.privileged.api.next" />
         <package android:name="rikka.shizuku" />
+        <intent>
+            <action android:name="rikka.shizuku.intent.action.REQUEST_BINDER" />
+        </intent>
     </queries>
 
     <application
