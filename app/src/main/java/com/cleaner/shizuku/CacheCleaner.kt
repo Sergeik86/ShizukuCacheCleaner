@@ -9,8 +9,7 @@ import android.os.StatFs
 import android.text.format.Formatter
 import android.widget.Toast
 import rikka.shizuku.Shizuku
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import rikka.shizuku.ShizukuRemoteProcess
 
 object CacheCleaner {
 
@@ -29,11 +28,24 @@ object CacheCleaner {
             try {
                 val beforeBytes = getAvailableInternalMemorySize()
 
-                // Команда глубокой системной очистки кэша всех приложений
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", "pm trim-caches 999999999999999999"), null, null)
+                // Вызов скрытого метода newProcess через рефлексию
+                val method = Shizuku::class.java.getDeclaredMethod(
+                    "newProcess",
+                    Array<String>::class.java,
+                    Array<String>::class.java,
+                    String::class.java
+                )
+                method.isAccessible = true
+                val process = method.invoke(
+                    null,
+                    arrayOf("sh", "-c", "pm trim-caches 999999999999999999"),
+                    null,
+                    null
+                ) as ShizukuRemoteProcess
+
                 process.waitFor()
 
-                // Небольшая пауза для обновления файловой системы
+                // Пауза для обновления данных файловой системы
                 Thread.sleep(600)
 
                 val afterBytes = getAvailableInternalMemorySize()
