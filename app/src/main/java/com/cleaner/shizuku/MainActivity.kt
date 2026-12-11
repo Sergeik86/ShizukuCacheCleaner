@@ -13,7 +13,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import rikka.shizuku.Shizuku
-import rikka.shizuku.ShizukuProvider
 
 class MainActivity : AppCompatActivity() {
 
@@ -37,10 +36,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        // Принудительный запрос биндера (критично для Shizuku-Next и Android 15+)
-        ShizukuProvider.enableMultiProcessSupport(false)
-        ShizukuProvider.requestBinderForNonProviderProcess(this)
 
         Shizuku.addBinderReceivedListenerSticky(binderListener)
         Shizuku.addBinderDeadListener(binderDeadListener)
@@ -85,15 +80,19 @@ class MainActivity : AppCompatActivity() {
         }
 
         setContentView(layout)
-        updateStatus()
+        initShizuku()
     }
 
     override fun onResume() {
         super.onResume()
-        if (!Shizuku.pingBinder()) {
-            ShizukuProvider.requestBinderForNonProviderProcess(this)
-        }
-        updateStatus()
+        initShizuku()
+    }
+
+    private fun initShizuku() {
+        Thread {
+            CacheCleaner.ensureBinder(this)
+            updateStatus()
+        }.start()
     }
 
     private fun updateStatus() {
@@ -107,17 +106,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun checkAndClean() {
-        if (!Shizuku.pingBinder()) {
-            ShizukuProvider.requestBinderForNonProviderProcess(this)
-            Toast.makeText(this, "Повторный запрос биндера... Нажмите еще раз через секунду.", Toast.LENGTH_SHORT).show()
-            updateStatus()
-            return
-        }
-        if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
-            CacheCleaner.clean(this)
-        } else {
-            Shizuku.requestPermission(requestCode)
-        }
+        Thread {
+            val connected = CacheCleaner.ensureBinder(this)
+            runOnUiThread {
+                updateStatus()
+                if (!connected) {
+                    Toast.makeText(this, "Не удалось связаться с Shizuku-Next", Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
+                    CacheCleaner.clean(this)
+                } else {
+                    Shizuku.requestPermission(requestCode)
+                }
+            }
+        }.start()
     }
 
     private fun requestAddTile() {
