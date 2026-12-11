@@ -9,26 +9,36 @@ import android.os.StatFs
 import android.text.format.Formatter
 import android.widget.Toast
 import rikka.shizuku.Shizuku
+import rikka.shizuku.ShizukuProvider
 import rikka.shizuku.ShizukuRemoteProcess
 
 object CacheCleaner {
 
     fun clean(context: Context) {
         if (!Shizuku.pingBinder()) {
-            showToast(context, "Ошибка: Служба Shizuku не запущена")
-            return
-        }
-
-        if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-            showToast(context, "Откройте приложение и выдайте доступ Shizuku")
-            return
+            ShizukuProvider.enableMultiProcessSupport(false)
+            ShizukuProvider.requestBinderForNonProviderProcess(context)
         }
 
         Thread {
             try {
+                // Ждем до 500 мс, если биндер только что запрошен из шторки
+                if (!Shizuku.pingBinder()) {
+                    Thread.sleep(500)
+                }
+
+                if (!Shizuku.pingBinder()) {
+                    showToast(context, "Ошибка: Служба Shizuku не запущена")
+                    return@Thread
+                }
+
+                if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+                    showToast(context, "Откройте приложение и выдайте доступ Shizuku")
+                    return@Thread
+                }
+
                 val beforeBytes = getAvailableInternalMemorySize()
 
-                // Вызов скрытого метода newProcess через рефлексию
                 val method = Shizuku::class.java.getDeclaredMethod(
                     "newProcess",
                     Array<String>::class.java,
@@ -44,8 +54,6 @@ object CacheCleaner {
                 ) as ShizukuRemoteProcess
 
                 process.waitFor()
-
-                // Пауза для обновления данных файловой системы
                 Thread.sleep(600)
 
                 val afterBytes = getAvailableInternalMemorySize()
