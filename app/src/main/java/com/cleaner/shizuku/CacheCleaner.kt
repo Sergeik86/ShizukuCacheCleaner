@@ -2,8 +2,11 @@ package com.cleaner.shizuku
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
+import android.os.IBinder
 import android.os.Looper
 import android.os.StatFs
 import android.text.format.Formatter
@@ -14,21 +17,60 @@ import rikka.shizuku.ShizukuRemoteProcess
 
 object CacheCleaner {
 
-    fun clean(context: Context) {
-        if (!Shizuku.pingBinder()) {
-            ShizukuProvider.enableMultiProcessSupport(false)
+    fun ensureBinder(context: Context): Boolean {
+        if (Shizuku.pingBinder()) return true
+
+        // 1. Стандартный запрос
+        try {
             ShizukuProvider.requestBinderForNonProviderProcess(context)
+            if (Shizuku.pingBinder()) return true
+        } catch (_: Throwable) {}
+
+        // 2. Прямой запрос у всех установленных менеджеров Shizuku / Shizuku-Next
+        val pm = context.packageManager
+        val candidates = mutableListOf(
+            "moe.shizuku.privileged.api",
+            "moe.shizuku.privileged.api.next",
+            "rikka.shizuku"
+        )
+
+        // Ищем все пакеты, объявившие разрешение Shizuku
+        try {
+            val packages = pm.getInstalledPackages(PackageManager.GET_PERMISSIONS)
+            for (pkg in packages) {
+                if (pkg.packageName.contains("shizuku", ignoreCase = true) && !candidates.contains(pkg.packageName)) {
+                    candidates.add(pkg.packageName)
+                }
+            }
+        } catch (_: Throwable) {}
+
+        for (pkgName in candidates) {
+            try {
+                val uri = Uri.parse("content://$pkgName.shizuku")
+                val reply: Bundle? = context.contentResolver.call(uri, "getBinder", null, Bundle())
+                val binder: IBinder? = reply?.getBinder("binder")
+                if (binder != null && binder.pingBinder()) {
+                    // Передаем полученный биндер в библиотеку Shizuku
+                    val method = Shizuku::class.java.getDeclaredMethod(
+                        "onBinderReceived",
+                        IBinder::class.java,
+                        String::class.java
+                    )
+                    method.isAccessible = true
+                    method.invoke(null, binder, pkgName)
+                    if (Shizuku.pingBinder()) return true
+                }
+            } catch (_: Throwable) {}
         }
 
+        return Shizuku.pingBinder()
+    }
+
+    fun clean(context: Context) {
         Thread {
             try {
-                // Ждем до 500 мс, если биндер только что запрошен из шторки
-                if (!Shizuku.pingBinder()) {
-                    Thread.sleep(500)
-                }
-
-                if (!Shizuku.pingBinder()) {
-                    showToast(context, "Ошибка: Служба Shizuku не запущена")
+                if (!ensureBinder(context)) {
+                    showToast(context, "Ошибка: Служба Shizuku не отвечает")
                     return@Thread
                 }
 
