@@ -13,6 +13,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import rikka.shizuku.Shizuku
+import rikka.shizuku.ShizukuProvider
 
 class MainActivity : AppCompatActivity() {
 
@@ -36,6 +37,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Принудительный запрос биндера (критично для Shizuku-Next и Android 15+)
+        ShizukuProvider.enableMultiProcessSupport(false)
+        ShizukuProvider.requestBinderForNonProviderProcess(this)
 
         Shizuku.addBinderReceivedListenerSticky(binderListener)
         Shizuku.addBinderDeadListener(binderDeadListener)
@@ -83,6 +88,14 @@ class MainActivity : AppCompatActivity() {
         updateStatus()
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (!Shizuku.pingBinder()) {
+            ShizukuProvider.requestBinderForNonProviderProcess(this)
+        }
+        updateStatus()
+    }
+
     private fun updateStatus() {
         runOnUiThread {
             statusText.text = when {
@@ -95,7 +108,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun checkAndClean() {
         if (!Shizuku.pingBinder()) {
-            Toast.makeText(this, "Биндер Shizuku не отвечает. Перезапустите Shizuku.", Toast.LENGTH_LONG).show()
+            ShizukuProvider.requestBinderForNonProviderProcess(this)
+            Toast.makeText(this, "Повторный запрос биндера... Нажмите еще раз через секунду.", Toast.LENGTH_SHORT).show()
+            updateStatus()
             return
         }
         if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
