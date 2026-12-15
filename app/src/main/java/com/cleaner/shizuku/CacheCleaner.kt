@@ -41,61 +41,63 @@ object CacheCleaner {
     fun clean(context: Context, onComplete: (() -> Unit)? = null) {
         val appContext = context.applicationContext
         Thread {
-            try {
-                if (!ensureBinder(appContext)) {
-                    showResult(appContext, "Ошибка очистки", "Служба Shizuku не отвечает")
-                    return@Thread
-                }
-
-                if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-                    showResult(appContext, "Нет доступа", "Откройте приложение и выдайте доступ Shizuku")
-                    return@Thread
-                }
-
-                val beforeBytes = getAvailableInternalMemorySize()
-
-                // 1. Системная очистка внутреннего кэша (/data/data/*/cache)
-                // 2. Очистка внешнего кэша во внутренней памяти (/storage/emulated/0/Android/data/*/cache)
-                val shellCommand = """
-                    pm trim-caches 999999999999999999
-                    rm -rf /storage/emulated/0/Android/data/*/cache/*
-                    rm -rf /storage/emulated/0/Android/data/*/code_cache/*
-                """.trimIndent()
-
-                val method = Shizuku::class.java.getDeclaredMethod(
-                    "newProcess",
-                    Array<String>::class.java,
-                    Array<String>::class.java,
-                    String::class.java
-                )
-                method.isAccessible = true
-                val process = method.invoke(
-                    null,
-                    arrayOf("sh", "-c", shellCommand),
-                    null,
-                    null
-                ) as ShizukuRemoteProcess
-
-                process.waitFor()
-                Thread.sleep(800)
-
-                val afterBytes = getAvailableInternalMemorySize()
-                val freedBytes = if (afterBytes > beforeBytes) afterBytes - beforeBytes else 0L
-                val formattedSize = Formatter.formatFileSize(appContext, freedBytes)
-
-                val message = if (freedBytes > 0) {
-                    "Очищено кэша: $formattedSize"
-                } else {
-                    "Кэш уже чист (освобождено 0 Б)"
-                }
-                showResult(appContext, "Очистка кэша завершена", message)
-
-            } catch (e: Exception) {
-                showResult(appContext, "Ошибка очистки", "${e.localizedMessage}")
-            } finally {
-                onComplete?.invoke()
-            }
+            cleanSync(appContext, showToast = true)
+            onComplete?.invoke()
         }.start()
+    }
+
+    fun cleanSync(context: Context, showToast: Boolean = true) {
+        val appContext = context.applicationContext
+        try {
+            if (!ensureBinder(appContext)) {
+                showResult(appContext, "Ошибка очистки", "Служба Shizuku не отвечает", showToast)
+                return
+            }
+
+            if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+                showResult(appContext, "Нет доступа", "Откройте приложение и выдайте доступ Shizuku", showToast)
+                return
+            }
+
+            val beforeBytes = getAvailableInternalMemorySize()
+
+            val shellCommand = """
+                pm trim-caches 999999999999999999
+                rm -rf /storage/emulated/0/Android/data/*/cache/*
+                rm -rf /storage/emulated/0/Android/data/*/code_cache/*
+            """.trimIndent()
+
+            val method = Shizuku::class.java.getDeclaredMethod(
+                "newProcess",
+                Array<String>::class.java,
+                Array<String>::class.java,
+                String::class.java
+            )
+            method.isAccessible = true
+            val process = method.invoke(
+                null,
+                arrayOf("sh", "-c", shellCommand),
+                null,
+                null
+            ) as ShizukuRemoteProcess
+
+            process.waitFor()
+            Thread.sleep(800)
+
+            val afterBytes = getAvailableInternalMemorySize()
+            val freedBytes = if (afterBytes > beforeBytes) afterBytes - beforeBytes else 0L
+            val formattedSize = Formatter.formatFileSize(appContext, freedBytes)
+
+            val message = if (freedBytes > 0) {
+                "Очищено кэша: $formattedSize"
+            } else {
+                "Кэш уже чист (освобождено 0 Б)"
+            }
+            showResult(appContext, "Очистка кэша завершена", message, showToast)
+
+        } catch (e: Exception) {
+            showResult(appContext, "Ошибка очистки", "${e.localizedMessage}", showToast)
+        }
     }
 
     private fun getAvailableInternalMemorySize(): Long {
@@ -104,7 +106,7 @@ object CacheCleaner {
         return stat.availableBlocksLong * stat.blockSizeLong
     }
 
-    private fun showResult(context: Context, title: String, text: String) {
+    private fun showResult(context: Context, title: String, text: String, showToast: Boolean) {
         try {
             val canNotify = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -135,8 +137,10 @@ object CacheCleaner {
             }
         } catch (_: Throwable) {}
 
-        Handler(Looper.getMainLooper()).post {
-            Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+        if (showToast) {
+            Handler(Looper.getMainLooper()).post {
+                Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+            }
         }
     }
 }
