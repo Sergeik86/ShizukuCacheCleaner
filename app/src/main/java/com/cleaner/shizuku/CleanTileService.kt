@@ -67,8 +67,7 @@ class CleanTileService : TileService() {
 
         tile.apply {
             state = Tile.STATE_INACTIVE
-            // Формат: "RAM: 3.4 / 8.0 ГБ" (если нужно короче, замените на "Своб: %.1f ГБ")
-            label = String.format(Locale.US, "RAM: %.1f / %.1f ГБ", freeGb, totalGb)
+            label = String.format(Locale.US, "RAM %.1f/%.1fГБ", freeGb, totalGb)
             updateTile()
         }
     }
